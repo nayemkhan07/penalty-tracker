@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useState, useEffect } from 'react';
@@ -85,7 +86,9 @@ export default function PenaltyEntries() {
     const [entries, setEntries] = useState([]);
     const [form, setForm] = useState({ ...emptyForm });
 
-    const [searchTerm, setSearchTerm] = useState('');
+    // Filter States
+    const [selectedMember, setSelectedMember] = useState('all');
+    const [selectedMonth, setSelectedMonth] = useState('all');
 
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -134,12 +137,38 @@ export default function PenaltyEntries() {
         return () => unsubscribe();
     }, []);
 
-    // Filter entries by member name.
-    const filteredEntries = entries.filter((entry) =>
-        String(entry.member || '')
-            .toLowerCase()
-            .includes(searchTerm.trim().toLowerCase())
-    );
+    // Get unique members from existing entries.
+    const availableMembers = [
+        ...new Set(
+            entries
+                .map((entry) => String(entry.member || '').trim())
+                .filter(Boolean)
+        ),
+    ].sort((a, b) => a.localeCompare(b));
+
+    // Get available months from entry dates.
+    const availableMonths = [
+        ...new Set(
+            entries
+                .map((entry) => String(entry.date || '').slice(0, 7))
+                .filter((month) => /^\d{4}-\d{2}$/.test(month))
+        ),
+    ].sort((a, b) => b.localeCompare(a));
+
+    // Apply Member and Month filters.
+    const filteredEntries = entries.filter((entry) => {
+        const matchesMember =
+            selectedMember === 'all' ||
+            entry.member === selectedMember;
+
+        const entryMonth = String(entry.date || '').slice(0, 7);
+
+        const matchesMonth =
+            selectedMonth === 'all' ||
+            entryMonth === selectedMonth;
+
+        return matchesMember && matchesMonth;
+    });
 
     const amount = Number(form.goalCount || 0) * penaltyRate;
 
@@ -345,11 +374,12 @@ export default function PenaltyEntries() {
                 )}
 
                 {/* Entries Table */}
-                <div className="overflow-hidden rounded-xl border border-[#E0E2E7] bg-white">
+                <div className="overflow-hidden rounded-xl bg-white">
 
                     {/* Table Header */}
                     <div className="border-b border-[#E0E2E7] px-5 py-4">
                         <div className="flex flex-wrap items-center justify-between gap-4">
+
                             <div>
                                 <h2 className="text-sm font-semibold text-[#171717]">
                                     All entries
@@ -360,17 +390,47 @@ export default function PenaltyEntries() {
                                 </p>
                             </div>
 
-                            {/* Member Search */}
-                            <div className="w-full sm:w-64">
-                                <input
-                                    type="text"
-                                    value={searchTerm}
+                            {/* Member and Month Filters */}
+                            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap">
+
+                                {/* Member Filter */}
+                                <select
+                                    value={selectedMember}
                                     onChange={(event) =>
-                                        setSearchTerm(event.target.value)
+                                        setSelectedMember(event.target.value)
                                     }
-                                    placeholder="Search member name"
-                                    className="w-full rounded-lg border border-[#D9DDE4] bg-white px-3 py-2.5 text-sm text-[#171717] outline-none transition placeholder:text-[#9298A3] focus:border-[#777D87]"
-                                />
+                                    className="w-full rounded-lg border border-[#D9DDE4] bg-white px-3 py-2.5 text-sm text-[#171717] outline-none transition focus:border-[#777D87] sm:w-48"
+                                >
+                                    <option value="all">All Members</option>
+
+                                    {availableMembers.map((member) => (
+                                        <option key={member} value={member}>
+                                            {member}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {/* Month Filter */}
+                                <select
+                                    value={selectedMonth}
+                                    onChange={(event) =>
+                                        setSelectedMonth(event.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-[#D9DDE4] bg-white px-3 py-2.5 text-sm text-[#171717] outline-none transition focus:border-[#777D87] sm:w-48"
+                                >
+                                    <option value="all">All Months</option>
+
+                                    {availableMonths.map((month) => (
+                                        <option key={month} value={month}>
+                                            {new Date(
+                                                `${month}-01T00:00:00`
+                                            ).toLocaleDateString('en-US', {
+                                                month: 'long',
+                                                year: 'numeric',
+                                            })}
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
                         </div>
                     </div>
@@ -461,6 +521,7 @@ export default function PenaltyEntries() {
                                     </tr>
                                 ))}
 
+                                {/* Empty State */}
                                 {filteredEntries.length === 0 && (
                                     <tr>
                                         <td
@@ -468,14 +529,16 @@ export default function PenaltyEntries() {
                                             className="px-6 py-16 text-center"
                                         >
                                             <p className="font-medium text-[#171717]">
-                                                {searchTerm.trim()
-                                                    ? 'No matching member found.'
+                                                {selectedMember !== 'all' ||
+                                                    selectedMonth !== 'all'
+                                                    ? 'No matching entries found.'
                                                     : 'No entries yet.'}
                                             </p>
 
                                             <p className="mt-1 text-sm text-[#858B97]">
-                                                {searchTerm.trim()
-                                                    ? 'Try searching with another member name.'
+                                                {selectedMember !== 'all' ||
+                                                    selectedMonth !== 'all'
+                                                    ? 'Try changing your filters.'
                                                     : canWrite
                                                         ? 'Click Add Entry to create your first record.'
                                                         : 'No penalty entries are available.'}

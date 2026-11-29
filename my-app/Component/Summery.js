@@ -18,7 +18,7 @@ export default function MemberSummary() {
 
     const [entries, setEntries] = useState([]);
     const [selectedMonth, setSelectedMonth] = useState('all');
-    const [searchTerm, setSearchTerm] = useState('');
+    const [selectedMemberFilter, setSelectedMemberFilter] = useState('all');
     const [isLoaded, setIsLoaded] = useState(false);
     const [error, setError] = useState('');
 
@@ -32,10 +32,10 @@ export default function MemberSummary() {
     useEffect(() => {
         setPaymentDate(getTodayDate());
     }, []);
+
     const [selectedMonths, setSelectedMonths] = useState([]);
     const [isPaying, setIsPaying] = useState(false);
     const [paymentError, setPaymentError] = useState('');
-
 
     // Close payment modal immediately when user logs out
     useEffect(() => {
@@ -113,7 +113,6 @@ export default function MemberSummary() {
     }
 
     // Get today's local date
-    // Get today's local date
     function getTodayDate() {
         const today = new Date();
         const year = today.getFullYear();
@@ -156,6 +155,17 @@ export default function MemberSummary() {
         });
 
         return availableMonths.sort((a, b) => b.localeCompare(a));
+    }, [entries]);
+
+    // Available members
+    const availableMembers = useMemo(() => {
+        return [
+            ...new Set(
+                entries
+                    .map((entry) => String(entry.member || '').trim())
+                    .filter(Boolean)
+            ),
+        ].sort((a, b) => a.localeCompare(b));
     }, [entries]);
 
     // Filter entries by month
@@ -201,49 +211,48 @@ export default function MemberSummary() {
             .sort((a, b) => b.totalFine - a.totalFine);
     }, [filteredEntries]);
 
-    // Filter members by search term
-    const searchedMemberSummary = useMemo(() => {
-        const searchValue = searchTerm.trim().toLowerCase();
-
-        if (!searchValue) return memberSummary;
-
-        return memberSummary.filter((member) =>
-            member.name.toLowerCase().includes(searchValue)
-        );
-    }, [memberSummary, searchTerm]);
+    // Filter members by selected member
+    const filteredMemberSummary = useMemo(() => {
+        return memberSummary.filter((member) => {
+            return (
+                selectedMemberFilter === 'all' ||
+                member.name === selectedMemberFilter
+            );
+        });
+    }, [memberSummary, selectedMemberFilter]);
 
     // Calculate grand totals
     const totalFine = useMemo(
         () =>
             toMoney(
-                searchedMemberSummary.reduce(
+                filteredMemberSummary.reduce(
                     (total, member) => total + member.totalFine,
                     0
                 )
             ),
-        [searchedMemberSummary]
+        [filteredMemberSummary]
     );
 
     const totalPaid = useMemo(
         () =>
             toMoney(
-                searchedMemberSummary.reduce(
+                filteredMemberSummary.reduce(
                     (total, member) => total + member.paidFine,
                     0
                 )
             ),
-        [searchedMemberSummary]
+        [filteredMemberSummary]
     );
 
     const totalDue = useMemo(
         () =>
             toMoney(
-                searchedMemberSummary.reduce(
+                filteredMemberSummary.reduce(
                     (total, member) => total + member.dueFine,
                     0
                 )
             ),
-        [searchedMemberSummary]
+        [filteredMemberSummary]
     );
 
     // Get all-time outstanding amount for a member
@@ -600,28 +609,52 @@ export default function MemberSummary() {
         <main className="min-h-screen bg-white p-4 text-[#171717] sm:p-6">
             <div className="mx-auto max-w-7xl">
 
-                {/* Header and Filters */}
+                {/* Header */}
                 <section className="mb-6">
-                    <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                    <h1 className="text-3xl font-bold tracking-tight text-[#171717]">
+                        Member Summary
+                    </h1>
+                    <p className="mt-2 text-sm text-[#626A78]">
+                        Total fines, paid amounts and outstanding payments
+                    </p>
+                </section>
+
+                {/* Member Summary Table */}
+                <section className="overflow-hidden bg-white">
+
+                    <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                            <h1 className="text-3xl font-bold tracking-tight text-[#171717]">
-                                Member Summary
-                            </h1>
-                            <p className="mt-2 text-sm text-[#626A78]">
-                                Total fines, paid amounts and outstanding payments
+                            <h2 className="text-sm font-semibold text-[#171717]">
+                                All Members
+                            </h2>
+                            <p className="mt-1 text-xs text-[#858B97]">
+                                Payment overview by member
                             </p>
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            {/* Month Filter */}
-                            <div className="sm:w-56">
-                                <label
-                                    htmlFor="month-filter"
-                                    className="mb-2 block text-xs font-medium text-[#626A78]"
+                            {/* Member Filter */}
+                            <div className="sm:w-48">
+                                <select
+                                    id="member-filter"
+                                    value={selectedMemberFilter}
+                                    onChange={(event) =>
+                                        setSelectedMemberFilter(event.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-[#D9DDE4] bg-white px-3 py-2.5 text-sm text-[#171717] outline-none focus:border-[#777D87]"
                                 >
-                                    Filter Month
-                                </label>
+                                    <option value="all">All Members</option>
 
+                                    {availableMembers.map((member) => (
+                                        <option key={member} value={member}>
+                                            {member}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            {/* Month Filter */}
+                            <div className="sm:w-48">
                                 <select
                                     id="month-filter"
                                     value={selectedMonth}
@@ -639,42 +672,6 @@ export default function MemberSummary() {
                                     ))}
                                 </select>
                             </div>
-
-                            {/* Member Search */}
-                            <div className="sm:w-64">
-                                <label
-                                    htmlFor="member-search"
-                                    className="mb-2 block text-xs font-medium text-[#626A78]"
-                                >
-                                    Search Member
-                                </label>
-
-                                <input
-                                    id="member-search"
-                                    type="text"
-                                    value={searchTerm}
-                                    onChange={(event) =>
-                                        setSearchTerm(event.target.value)
-                                    }
-                                    placeholder="Search by member name..."
-                                    className="w-full rounded-lg border border-[#D9DDE4] bg-white px-3 py-2.5 text-sm text-[#171717] outline-none placeholder:text-[#9298A3] focus:border-[#777D87]"
-                                />
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* Member Summary Table */}
-                <section className="overflow-hidden bg-white">
-
-                    <div className="mb-4 flex items-center justify-between">
-                        <div>
-                            <h2 className="text-sm font-semibold text-[#171717]">
-                                All Members
-                            </h2>
-                            <p className="mt-1 text-xs text-[#858B97]">
-                                Payment overview by member
-                            </p>
                         </div>
                     </div>
 
@@ -702,8 +699,8 @@ export default function MemberSummary() {
                             </thead>
 
                             <tbody>
-                                {searchedMemberSummary.length > 0 ? (
-                                    searchedMemberSummary.map((member, index) => {
+                                {filteredMemberSummary.length > 0 ? (
+                                    filteredMemberSummary.map((member) => {
                                         const allTimeDue =
                                             getMemberAllTimeDue(member.name);
 
@@ -760,7 +757,7 @@ export default function MemberSummary() {
                                             colSpan={5}
                                             className="px-5 py-12 text-center text-[#858B97]"
                                         >
-                                            {searchTerm.trim()
+                                            {selectedMemberFilter !== 'all'
                                                 ? 'No matching member found.'
                                                 : 'No penalty entries found.'}
                                         </td>
@@ -794,9 +791,13 @@ export default function MemberSummary() {
 
                     {/* Footer */}
                     <div className="border-t border-[#E5E5E7] px-5 py-4 text-xs text-[#858B97]">
-                        Showing {searchedMemberSummary.length} members
+                        Showing {filteredMemberSummary.length} members
+
                         {selectedMonth !== 'all' &&
-                            ` • ${formatMonth(selectedMonth)} only`}
+                            ` • ${formatMonth(selectedMonth)}`}
+
+                        {selectedMemberFilter !== 'all' &&
+                            ` • ${selectedMemberFilter}`}
                     </div>
                 </section>
             </div>
