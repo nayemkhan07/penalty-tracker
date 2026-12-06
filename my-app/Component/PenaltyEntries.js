@@ -13,29 +13,12 @@ import {
 import { db } from '@/Lib/firebase';
 import { useAuth } from '@/Context/AuthContext';
 
-const members = [
-    'Sabbir Alam',
-    'nurr',
-    'Mahbubul Hasan',
-    'Sourav G.',
-    'Abu Nayem',
-    'Md Riyad',
-    'Ziko',
-    'NeoMahin',
-    'Raquib',
-    'Shakir Alam',
-    'Khalid Hasan',
-    'aurpa',
-    'Taj',
-    'Salman Farshe',
-    'Abir',
-];
-
 const penaltyRate = 50;
 
 const emptyForm = {
     date: '',
     member: '',
+    memberId: '',
     reason: '',
     goalCount: '',
 };
@@ -44,7 +27,6 @@ function formatTaka(amount) {
     return `৳${Number(amount || 0).toLocaleString('en-BD')}`;
 }
 
-// Get payment values from both old and new Firestore documents.
 function normalizeEntry(document) {
     const data = document.data();
 
@@ -84,6 +66,7 @@ function normalizeEntry(document) {
 
 export default function PenaltyEntries() {
     const [entries, setEntries] = useState([]);
+    const [members, setMembers] = useState([]);
     const [form, setForm] = useState({ ...emptyForm });
 
     // Filter States
@@ -99,12 +82,11 @@ export default function PenaltyEntries() {
     const [fetchError, setFetchError] = useState('');
     const [saveError, setSaveError] = useState('');
 
-    // Firebase Authentication
     const { user, loading: authLoading } = useAuth();
 
     const canWrite = !authLoading && !!user;
 
-    // Real-time Firestore listener.
+    // Fetch penalty entries from Firestore.
     useEffect(() => {
         const entriesRef = collection(db, 'penaltyEntries');
 
@@ -136,6 +118,55 @@ export default function PenaltyEntries() {
 
         return () => unsubscribe();
     }, []);
+
+    // Fetch employees dynamically from the members collection.
+    useEffect(() => {
+        const membersRef = collection(db, 'members');
+
+        const unsubscribe = onSnapshot(
+            membersRef,
+            (snapshot) => {
+                const membersData = snapshot.docs.map((document) => ({
+                    memberId: document.id,
+                    ...document.data(),
+                }));
+
+                membersData.sort((a, b) =>
+                    (a.name || '').localeCompare(b.name || '')
+                );
+
+                setMembers(membersData);
+            },
+            (error) => {
+                console.error('Employee Fetch Error:', error);
+                setFetchError('Unable to load employees from Firestore.');
+            }
+        );
+
+        return () => unsubscribe();
+    }, []);
+
+    // Only active employees are available for new entries.
+    const activeMembers = members.filter(
+        (member) => !member.status || member.status === 'active'
+    );
+
+    // Find an employee using memberId first, then the old name.
+    function findMemberForEntry(entry) {
+        if (entry.memberId) {
+            const matchedById = members.find(
+                (member) => member.memberId === entry.memberId
+            );
+
+            if (matchedById) return matchedById;
+        }
+
+        return members.find(
+            (member) =>
+                (member.name || '').trim().toLowerCase() ===
+                (entry.member || '').trim().toLowerCase()
+        );
+    }
 
     // Get unique members from existing entries.
     const availableMembers = [
@@ -175,6 +206,20 @@ export default function PenaltyEntries() {
     function handleChange(event) {
         const { name, value } = event.target;
 
+        if (name === 'memberId') {
+            const selectedEmployee = members.find(
+                (member) => member.memberId === value
+            );
+
+            setForm((oldForm) => ({
+                ...oldForm,
+                memberId: value,
+                member: selectedEmployee?.name || '',
+            }));
+
+            return;
+        }
+
         setForm((oldForm) => ({
             ...oldForm,
             [name]: value,
@@ -195,9 +240,12 @@ export default function PenaltyEntries() {
     function openEditModal(entry) {
         if (!canWrite) return;
 
+        const matchedMember = findMemberForEntry(entry);
+
         setForm({
             date: entry.date || '',
             member: entry.member || '',
+            memberId: matchedMember?.memberId || entry.memberId || '',
             reason: entry.reason || '',
             goalCount: String(entry.goalCount ?? ''),
         });
@@ -253,8 +301,6 @@ export default function PenaltyEntries() {
                     existingEntry.paidAmount || 0
                 );
 
-                // Do not allow the fine amount to become less than
-                // the amount already paid.
                 if (newAmount < oldPaidAmount) {
                     setSaveError(
                         `Amount cannot be less than already paid amount ${formatTaka(oldPaidAmount)}.`
@@ -272,12 +318,23 @@ export default function PenaltyEntries() {
                     updatedStatus = 'Partial';
                 }
 
-                // Preserve payment information while editing.
+                // Resolve the selected employee.
+                const matchedMember = members.find(
+                    (member) => member.memberId === form.memberId
+                ) || members.find(
+                    (member) =>
+                        (member.name || '').trim().toLowerCase() ===
+                        form.member.trim().toLowerCase()
+                );
+
                 await updateDoc(
                     doc(db, 'penaltyEntries', editingId),
                     {
                         date: form.date,
-                        member: form.member,
+                        member: matchedMember?.name || form.member,
+                        ...(matchedMember
+                            ? { memberId: matchedMember.memberId }
+                            : {}),
                         reason: form.reason.trim(),
                         goalCount: penaltyCount,
                         amount: newAmount,
@@ -288,13 +345,26 @@ export default function PenaltyEntries() {
                         payments: existingEntry.payments || [],
                     }
                 );
+
             } else {
-                // New entries always start as unpaid.
+                // New entries must use an active Firestore employee.
+                const selectedEmployee = activeMembers.find(
+                    (member) => member.memberId === form.memberId
+                );
+
+                if (!selectedEmployee) {
+                    setSaveError(
+                        'Please select an active employee from the list.'
+                    );
+                    return;
+                }
+
                 await addDoc(
                     collection(db, 'penaltyEntries'),
                     {
                         date: form.date,
-                        member: form.member,
+                        member: selectedEmployee.name,
+                        memberId: selectedEmployee.memberId,
                         reason: form.reason.trim(),
                         goalCount: penaltyCount,
                         amount: newAmount,
@@ -335,6 +405,24 @@ export default function PenaltyEntries() {
         );
     }
 
+    // Resolve the employee currently attached to an edited entry.
+    const editingEntry = editingId
+        ? entries.find((entry) => entry.id === editingId)
+        : null;
+
+    const editingMember = editingEntry
+        ? findMemberForEntry(editingEntry)
+        : null;
+
+    // Keep the current inactive employee visible while editing
+    // an older entry, without showing inactive employees for new entries.
+    const dropdownMembers = editingMember &&
+        !activeMembers.some(
+            (member) => member.memberId === editingMember.memberId
+        )
+        ? [...activeMembers, editingMember]
+        : activeMembers;
+
     return (
         <main className="min-h-screen bg-white p-4 text-[#171717] sm:p-8">
             <div className="mx-auto max-w-7xl">
@@ -351,7 +439,6 @@ export default function PenaltyEntries() {
                         </p>
                     </div>
 
-                    {/* Add Entry */}
                     {canWrite && (
                         <button
                             type="button"
@@ -367,7 +454,7 @@ export default function PenaltyEntries() {
                 {fetchError && (
                     <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                         <p className="font-semibold">
-                            Failed to load entries from Firebase.
+                            Failed to load data from Firebase.
                         </p>
                         <p className="mt-1">{fetchError}</p>
                     </div>
@@ -393,7 +480,6 @@ export default function PenaltyEntries() {
                             {/* Member and Month Filters */}
                             <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap">
 
-                                {/* Member Filter */}
                                 <select
                                     value={selectedMember}
                                     onChange={(event) =>
@@ -410,7 +496,6 @@ export default function PenaltyEntries() {
                                     ))}
                                 </select>
 
-                                {/* Month Filter */}
                                 <select
                                     value={selectedMonth}
                                     onChange={(event) =>
@@ -438,7 +523,6 @@ export default function PenaltyEntries() {
                     {/* Table */}
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[1100px] text-left text-sm">
-
                             <thead className="bg-[#F6F7F9] text-[#626A78]">
                                 <tr>
                                     <th className="px-4 py-3.5 font-medium">#</th>
@@ -450,7 +534,6 @@ export default function PenaltyEntries() {
                                     <th className="px-4 py-3.5 font-medium">Status</th>
                                     <th className="px-4 py-3.5 font-medium">Payment date</th>
 
-                                    {/* Action Column */}
                                     {canWrite && (
                                         <th className="px-4 py-3.5 font-medium">
                                             Action
@@ -506,7 +589,6 @@ export default function PenaltyEntries() {
                                             {entry.paymentDate || '—'}
                                         </td>
 
-                                        {/* Edit Button */}
                                         {canWrite && (
                                             <td className="px-4 py-4">
                                                 <button
@@ -521,7 +603,6 @@ export default function PenaltyEntries() {
                                     </tr>
                                 ))}
 
-                                {/* Empty State */}
                                 {filteredEntries.length === 0 && (
                                     <tr>
                                         <td
@@ -571,7 +652,6 @@ export default function PenaltyEntries() {
                         aria-labelledby="entry-title"
                         className="my-auto w-full max-w-2xl rounded-xl border border-[#E0E2E7] bg-white shadow-xl"
                     >
-                        {/* Modal Heading */}
                         <div className="flex items-center justify-between border-b border-[#E0E2E7] px-6 py-5">
                             <div>
                                 <h2
@@ -599,7 +679,6 @@ export default function PenaltyEntries() {
                             </button>
                         </div>
 
-                        {/* Entry Form */}
                         <form onSubmit={handleSubmit} className="p-6">
                             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
 
@@ -619,15 +698,20 @@ export default function PenaltyEntries() {
                                     />
                                 </div>
 
-                                {/* Member */}
+                                {/* Dynamic Member Dropdown */}
                                 <div>
                                     <label className="mb-2 block text-sm font-medium text-[#171717]">
                                         Member *
                                     </label>
 
                                     <select
-                                        name="member"
-                                        value={form.member}
+                                        name="memberId"
+                                        value={
+                                            form.memberId ||
+                                            (form.member
+                                                ? `legacy:${form.member}`
+                                                : '')
+                                        }
                                         onChange={handleChange}
                                         required
                                         className="w-full rounded-lg border border-[#D9DDE4] bg-white px-3 py-3 text-sm outline-none transition focus:border-[#777D87]"
@@ -636,11 +720,33 @@ export default function PenaltyEntries() {
                                             Select member
                                         </option>
 
-                                        {members.map((member) => (
-                                            <option key={member} value={member}>
-                                                {member}
+                                        {dropdownMembers.map((member) => (
+                                            <option
+                                                key={member.memberId}
+                                                value={member.memberId}
+                                            >
+                                                {member.name}
+                                                {member.status === 'inactive'
+                                                    ? ' (Inactive)'
+                                                    : ''}
                                             </option>
                                         ))}
+
+                                        {/* Keep an old entry editable even
+                                            if its employee is not in members. */}
+                                        {form.member && !form.memberId &&
+                                            !members.some(
+                                                (member) =>
+                                                    (member.name || '').trim().toLowerCase() ===
+                                                    form.member.trim().toLowerCase()
+                                            ) && (
+                                                <option
+                                                    value={`legacy:${form.member}`}
+                                                    disabled
+                                                >
+                                                    {form.member} (Legacy Entry)
+                                                </option>
+                                            )}
                                     </select>
                                 </div>
 
@@ -703,20 +809,17 @@ export default function PenaltyEntries() {
                                 </div>
                             </div>
 
-                            {/* Payment Information */}
                             <div className="mt-5 rounded-lg border border-[#E0E2E7] bg-[#F6F7F9] p-3 text-sm text-[#626A78]">
                                 Payment status and payment date will be managed
                                 from the Member Summary page.
                             </div>
 
-                            {/* Save Error */}
                             {saveError && (
                                 <div className="mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                                     {saveError}
                                 </div>
                             )}
 
-                            {/* Form Buttons */}
                             <div className="mt-8 flex justify-end gap-3 border-t border-[#E0E2E7] pt-5">
                                 <button
                                     type="button"

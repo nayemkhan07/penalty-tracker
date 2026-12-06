@@ -16,6 +16,7 @@ export default function Sidebar({
         { name: 'Dashboard', href: '/' },
         { name: 'Penalty Entries', href: '/entries' },
         { name: 'Member Summary', href: '/summary' },
+        { name: 'User Management', href: '/user-management' },
     ];
 
     return (
@@ -44,7 +45,6 @@ export default function Sidebar({
                         </button>
                     ) : (
                         <>
-                            {/* Brand */}
                             <div className="flex items-center justify-between px-3">
                                 <h1 className="text-base font-semibold tracking-tight text-[#171717]">
                                     Penalty Tracker
@@ -59,7 +59,6 @@ export default function Sidebar({
                                 </button>
                             </div>
 
-                            {/* Navigation */}
                             <nav className="mt-9 space-y-1">
                                 {navItems.map((item) => {
                                     const isActive = pathname === item.href;

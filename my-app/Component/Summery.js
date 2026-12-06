@@ -586,7 +586,7 @@ export default function MemberSummary() {
             }
         );
     }
-
+        
     // Loading state
     if (!isLoaded) {
         return (
