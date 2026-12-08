@@ -213,19 +213,36 @@ export default function PenaltyEntries() {
         ),
     ].sort((a, b) => b.localeCompare(a));
 
-    // Calculate today's date and current week's Monday-Sunday range.
-    const today = new Date();
-    const todayString = formatLocalDate(today);
+    // Calculate today's date and current week's Monday-Sunday range on client mount.
+    const [dateRangeStrings, setDateRangeStrings] = useState({
+        todayString: '',
+        weekStartString: '',
+        weekEndString: '',
+    });
 
-    const weekStart = new Date(today);
-    const dayFromMonday = (weekStart.getDay() + 6) % 7;
-    weekStart.setDate(weekStart.getDate() - dayFromMonday);
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            const today = new Date();
+            const todayStr = formatLocalDate(today);
 
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
+            const weekStart = new Date(today);
+            const dayFromMonday = (weekStart.getDay() + 6) % 7;
+            weekStart.setDate(weekStart.getDate() - dayFromMonday);
 
-    const weekStartString = formatLocalDate(weekStart);
-    const weekEndString = formatLocalDate(weekEnd);
+            const weekEnd = new Date(weekStart);
+            weekEnd.setDate(weekEnd.getDate() + 6);
+
+            setDateRangeStrings({
+                todayString: todayStr,
+                weekStartString: formatLocalDate(weekStart),
+                weekEndString: formatLocalDate(weekEnd),
+            });
+        }, 0);
+
+        return () => clearTimeout(timer);
+    }, []);
+
+    const { todayString, weekStartString, weekEndString } = dateRangeStrings;
 
     const isDateRangeInvalid =
         selectedDateFilter === 'custom' &&
